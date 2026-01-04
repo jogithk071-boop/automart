@@ -1,0 +1,15 @@
+node_modules/
+backend/node_modules/
+.env
+.env.local
+/uploads/
+.DS_Store
+npm-debug.log
+yarn-error.log
+*.log
+.vscode
+.idea
+dist/
+build/
+.next/
+out/

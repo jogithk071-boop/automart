@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoMart - Car Selling Platform</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script type="text/babel">
+        const API_BASE_URL = 'http://localhost:5000/api';
+
+        // API Helper
+        const getAuthToken = () => localStorage.getItem('authToken');
+        
+        const apiCall = async (endpoint, options = {}) => {
+            const url = `${API_BASE_URL}${endpoint}`;
+            const headers = { 'Content-Type': 'application/json', ...options.headers };
+            const token = getAuthToken();
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            try {
+                const response = await fetch(url, { ...options, headers });
+                if (!response.ok) {
+                    const errorData = await response.json();
+                    throw new Error(errorData.message || `HTTP ${response.status}`);
+                }
+                return await response.json();
+            } catch (error) {
+                console.error('API Error:', error);
+                throw error;
+            }
+        };
+
+        // API Service
+        const authAPI = {
+            register: (userData) => apiCall('/auth/register', {
+                method: 'POST',
+                body: JSON.stringify(userData),
+            }),
+            login: (credentials) => apiCall('/auth/login', {
+                method: 'POST',
+                body: JSON.stringify(credentials),
+            }),
+            getMe: () => apiCall('/auth/me', { method: 'GET' }),
+            logout: () => apiCall('/auth/logout', { method: 'GET' }),
+        };
+
+        const carAPI = {
+            getAllCars: (filters = {}) => {
+                const queryString = new URLSearchParams(filters).toString();
+                const endpoint = `/cars${queryString ? '?' + queryString : ''}`;
+                return apiCall(endpoint, { method: 'GET' });
+            },
+            getCarById: (carId) => apiCall(`/cars/${carId}`, { method: 'GET' }),
+            createCar: (formData) => {
+                const token = getAuthToken();
+                return fetch(`${API_BASE_URL}/cars`, {
+                    method: 'POST',
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    body: formData,
+                }).then(res => res.json());
+            },
+            toggleFavorite: (carId) => apiCall(`/cars/${carId}/favorite`, { method: 'POST' }),
+        };
+
+        const userAPI = {
+            getUserProfile: (userId) => apiCall(`/users/${userId}`, { method: 'GET' }),
+            updateUserProfile: (userId, userData) => apiCall(`/users/${userId}`, {
+                method: 'PUT',
+                body: JSON.stringify(userData),
+            }),
+        };
+
+        const setAuthToken = (token) => {
+            if (token) localStorage.setItem('authToken', token);
+            else localStorage.removeItem('authToken');
+        };
+
+        const clearAuthToken = () => localStorage.removeItem('authToken');
+        const isAuthenticated = () => !!getAuthToken();
+
+        // Main Component
+        const AutoMart = () => {
+            const [currentUser, setCurrentUser] = React.useState(null);
+            const [activeView, setActiveView] = React.useState('home');
+            const [carListings, setCarListings] = React.useState([]);
+            const [selectedCar, setSelectedCar] = React.useState(null);
+            const [sellerInfo, setSellerInfo] = React.useState(null);
+            const [loading, setLoading] = React.useState(false);
+            const [error, setError] = React.useState(null);
+            const [success, setSuccess] = React.useState(null);
+            const [searchQuery, setSearchQuery] = React.useState('');
+            const [loginForm, setLoginForm] = React.useState({ email: '', password: '' });
+            const [registerForm, setRegisterForm] = React.useState({ 
+                name: '', email: '', password: '', confirmPassword: '', userType: 'buyer', phone: ''
+            });
+            const [carForm, setCarForm] = React.useState({
+                title: '', description: '', price: '', year: '', mileage: '', location: '', condition: 'Excellent'
+            });
+
+            React.useEffect(() => {
+                const token = localStorage.getItem('authToken');
+                if (token) loadCurrentUser();
+            }, []);
+
+            React.useEffect(() => {
+                if (activeView === 'marketplace' || activeView === 'home') {
+                    loadCars();
+                }
+            }, [activeView]);
+
+            React.useEffect(() => {
+                if (selectedCar) {
+                    fetchSellerInfo(selectedCar.sellerId);
+                }
+            }, [selectedCar]);
+
+            const loadCurrentUser = async () => {
+                try {
+                    const response = await authAPI.getMe();
+                    setCurrentUser(response.user);
+                } catch (err) {
+                    console.error('Error loading user:', err);
+                    localStorage.removeItem('authToken');
+                }
+            };
+
+            const loadCars = async () => {
+                try {
+                    setLoading(true);
+                    const response = await carAPI.getAllCars({ search: searchQuery });
+                    setCarListings(response.cars || []);
+                } catch (err) {
+                    setError('Failed to load cars: ' + err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const fetchSellerInfo = async (sellerId) => {
+                try {
+                    const response = await fetch(`http://localhost:5000/api/users/${sellerId}`, {
+                        method: 'GET',
+                        headers: { 'Content-Type': 'application/json' }
+                    });
+                    if (response.ok) {
+                        const data = await response.json();
+                        setSellerInfo(data.user || data);
+                    } else {
+                        setSellerInfo({ name: 'Unknown Seller', email: 'N/A', phone: 'N/A', userType: 'seller' });
+                    }
+                } catch (err) {
+                    console.error('Error fetching seller info:', err);
+                    setSellerInfo({ name: 'Unknown Seller', email: 'N/A', phone: 'N/A', userType: 'seller' });
+                }
+            };
+
+            const handleLogin = async (e) => {
+                e.preventDefault();
+                setError(null);
+                setLoading(true);
+                try {
+                    const response = await authAPI.login(loginForm);
+                    setAuthToken(response.token);
+                    setCurrentUser(response.user);
+                    setLoginForm({ email: '', password: '' });
+                    setSuccess('Login successful!');
+                    setTimeout(() => setActiveView('marketplace'), 1000);
+                } catch (err) {
+                    setError('Login failed: ' + err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleRegister = async (e) => {
+                e.preventDefault();
+                setError(null);
+                setLoading(true);
+                try {
+                    if (registerForm.password !== registerForm.confirmPassword) {
+                        setError('Passwords do not match');
+                        setLoading(false);
+                        return;
+                    }
+                    const response = await authAPI.register(registerForm);
+                    setAuthToken(response.token);
+                    setCurrentUser(response.user);
+                    setRegisterForm({ name: '', email: '', password: '', confirmPassword: '', userType: 'buyer', phone: '' });
+                    setSuccess('Account created successfully!');
+                    setTimeout(() => setActiveView('marketplace'), 1000);
+                } catch (err) {
+                    setError('Registration failed: ' + err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const handleLogout = () => {
+                clearAuthToken();
+                setCurrentUser(null);
+                setActiveView('home');
+                setSuccess('Logged out successfully');
+            };
+
+            const handleCreateCar = async (e) => {
+                e.preventDefault();
+                setError(null);
+                setLoading(true);
+                try {
+                    const formData = new FormData();
+                    Object.keys(carForm).forEach(key => {
+                        if (carForm[key]) formData.append(key, carForm[key]);
+                    });
+                    
+                    const response = await carAPI.createCar(formData);
+                    setSuccess('Car listing created successfully!');
+                    setCarForm({ title: '', description: '', price: '', year: '', mileage: '', location: '', condition: 'Excellent' });
+                    setTimeout(() => {
+                        setActiveView('marketplace');
+                        loadCars();
+                    }, 1500);
+                } catch (err) {
+                    setError('Failed to create listing: ' + err.message);
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-gray-50">
+                    {/* Header */}
+                    <header className="bg-white shadow sticky top-0 z-50">
+                        <div className="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between">
+                            <div className="flex items-center space-x-2 cursor-pointer" onClick={() => setActiveView(currentUser ? 'marketplace' : 'home')}>
+                                <span className="text-2xl font-bold text-blue-600">🚗 AutoMart</span>
+                            </div>
+                            
+                            <div className="flex items-center gap-4">
+                                {error && <div className="text-red-600 text-sm bg-red-100 px-3 py-2 rounded">{error}</div>}
+                                {success && <div className="text-green-600 text-sm bg-green-100 px-3 py-2 rounded">{success}</div>}
+                                {currentUser ? (
+                                    <>
+                                        <span className="px-4 py-2 bg-gray-100 rounded">{currentUser.name} ({currentUser.userType})</span>
+                                        {currentUser.userType === 'seller' && (
+                                            <button onClick={() => setActiveView('sell')} className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700">Sell Car</button>
+                                        )}
+                                        <button onClick={handleLogout} className="px-4 py-2 text-gray-700 hover:text-red-600">Logout</button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <button onClick={() => setActiveView('login')} className="px-4 py-2 text-gray-700 hover:text-blue-600">Login</button>
+                                        <button onClick={() => setActiveView('register')} className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">Sign Up</button>
+                                    </>
+                                )}
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Content */}
+                    <main className="max-w-7xl mx-auto px-4 py-8">
+                        {/* Home Page */}
+                        {activeView === 'home' && (
+                            <div className="text-center py-16">
+                                <h1 className="text-5xl font-bold mb-4">Welcome to AutoMart</h1>
+                                <p className="text-xl text-gray-600 mb-8">Your trusted marketplace to buy and sell cars</p>
+                                <div className="flex gap-4 justify-center">
+                                    <button onClick={() => setActiveView('register')} className="px-8 py-3 bg-white text-blue-600 font-bold border-2 border-blue-600 rounded hover:bg-blue-50">Get Started</button>
+                                    <button onClick={() => setActiveView('marketplace')} className="px-8 py-3 bg-blue-600 text-white font-bold rounded hover:bg-blue-700">Browse Cars</button>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Login Page */}
+                        {activeView === 'login' && (
+                            <div className="max-w-md mx-auto bg-white rounded-xl shadow-lg p-8">
+                                <h2 className="text-3xl font-bold mb-6">Login</h2>
+                                <form onSubmit={handleLogin} className="space-y-4">
+                                    <input 
+                                        type="email" 
+                                        placeholder="Email" 
+                                        value={loginForm.email} 
+                                        onChange={(e) => setLoginForm({...loginForm, email: e.target.value})} 
+                                        className="w-full px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                        required 
+                                    />
+                                    <input 
+                                        type="password" 
+                                        placeholder="Password" 
+                                        value={loginForm.password} 
+                                        onChange={(e) => setLoginForm({...loginForm, password: e.target.value})} 
+                                        className="w-full px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                        required 
+                                    />
+                                    <button type="submit" disabled={loading} className="w-full py-3 bg-blue-600 text-white font-semibold rounded hover:bg-blue-700 disabled:opacity-50">
+                                        {loading ? 'Logging in...' : 'Login'}
+                                    </button>
+                                </form>
+                                <p className="text-center mt-4">
+                                    Don't have an account? <button onClick={() => setActiveView('register')} className="text-blue-600 font-semibold hover:underline">Sign up</button>
+                                </p>
+                            </div>
+                        )}
+
+                        {/* Registration Page */}
+                        {activeView === 'register' && (
+                            <div className="max-w-2xl mx-auto bg-white rounded-xl shadow-lg p-8">
+                                <h2 className="text-3xl font-bold mb-6">Create Account</h2>
+                                <form onSubmit={handleRegister} className="space-y-4">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <input 
+                                            type="text" 
+                                            placeholder="Full Name" 
+                                            value={registerForm.name} 
+                                            onChange={(e) => setRegisterForm({...registerForm, name: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="tel" 
+                                            placeholder="Phone" 
+                                            value={registerForm.phone} 
+                                            onChange={(e) => setRegisterForm({...registerForm, phone: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                    </div>
+                                    <input 
+                                        type="email" 
+                                        placeholder="Email" 
+                                        value={registerForm.email} 
+                                        onChange={(e) => setRegisterForm({...registerForm, email: e.target.value})} 
+                                        className="w-full px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                        required 
+                                    />
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <input 
+                                            type="password" 
+                                            placeholder="Password" 
+                                            value={registerForm.password} 
+                                            onChange={(e) => setRegisterForm({...registerForm, password: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="password" 
+                                            placeholder="Confirm Password" 
+                                            value={registerForm.confirmPassword} 
+                                            onChange={(e) => setRegisterForm({...registerForm, confirmPassword: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium mb-3">Account Type:</label>
+                                        <div className="grid grid-cols-2 gap-4">
+                                            <button 
+                                                type="button" 
+                                                onClick={() => setRegisterForm({...registerForm, userType: 'buyer'})} 
+                                                className={`p-4 border-2 rounded font-semibold ${registerForm.userType === 'buyer' ? 'border-blue-600 bg-blue-50' : 'border-gray-300 hover:border-gray-400'}`}
+                                            >
+                                                🛒 Buy Cars
+                                            </button>
+                                            <button 
+                                                type="button" 
+                                                onClick={() => setRegisterForm({...registerForm, userType: 'seller'})} 
+                                                className={`p-4 border-2 rounded font-semibold ${registerForm.userType === 'seller' ? 'border-blue-600 bg-blue-50' : 'border-gray-300 hover:border-gray-400'}`}
+                                            >
+                                                📝 Sell Cars
+                                            </button>
+                                        </div>
+                                    </div>
+                                    <button type="submit" disabled={loading} className="w-full py-3 bg-blue-600 text-white font-semibold rounded hover:bg-blue-700 disabled:opacity-50">
+                                        {loading ? 'Creating Account...' : 'Create Account'}
+                                    </button>
+                                </form>
+                                <p className="text-center mt-4">
+                                    Already have an account? <button onClick={() => setActiveView('login')} className="text-blue-600 font-semibold hover:underline">Login</button>
+                                </p>
+                            </div>
+                        )}
+
+                        {/* Marketplace */}
+                        {activeView === 'marketplace' && (
+                            <div>
+                                <div className="bg-gradient-to-r from-blue-600 to-blue-800 rounded-xl p-8 mb-8 text-white">
+                                    <h1 className="text-4xl font-bold mb-4">Find Your Perfect Car</h1>
+                                    <div className="flex gap-2">
+                                        <input 
+                                            type="text" 
+                                            placeholder="Search by title, model, location..." 
+                                            value={searchQuery} 
+                                            onChange={(e) => setSearchQuery(e.target.value)} 
+                                            className="flex-1 px-4 py-3 rounded text-black focus:outline-none"
+                                        />
+                                        <button onClick={loadCars} className="px-6 py-3 bg-blue-700 rounded hover:bg-blue-900 font-semibold">Search</button>
+                                    </div>
+                                </div>
+
+                                {loading ? (
+                                    <div className="text-center py-12"><p className="text-gray-600 text-lg">Loading cars...</p></div>
+                                ) : carListings.length > 0 ? (
+                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                        {carListings.map(car => {
+                                            let carImage = 'https://via.placeholder.com/400x300?text=No+Image';
+                                            try {
+                                                if (car.images) {
+                                                    const parsed = typeof car.images === 'string' ? JSON.parse(car.images) : car.images;
+                                                    if (parsed && parsed[0]) carImage = parsed[0];
+                                                }
+                                            } catch (e) {
+                                                // Keep placeholder
+                                            }
+                                            return (
+                                            <div key={car.id} onClick={() => setSelectedCar(car)} className="bg-white rounded-lg shadow hover:shadow-lg transition-all overflow-hidden cursor-pointer hover:scale-105 transform">
+                                                <img src={carImage} alt={car.title} className="w-full h-48 object-cover bg-gray-200" onError={(e) => e.target.src = 'https://via.placeholder.com/400x300?text=No+Image'} />
+                                                <div className="p-5">
+                                                    <h3 className="text-lg font-bold text-gray-900 mb-2">{car.title}</h3>
+                                                    <p className="text-2xl font-bold text-blue-600 mb-3">${car.price?.toLocaleString()}</p>
+                                                    <p className="text-gray-600 text-sm mb-2">📍 {car.location}</p>
+                                                    <div className="bg-gray-50 p-3 rounded text-sm text-gray-700 space-y-1">
+                                                        <p><strong>Year:</strong> {car.year}</p>
+                                                        <p><strong>Mileage:</strong> {car.mileage?.toLocaleString()} miles</p>
+                                                        <p><strong>Condition:</strong> {car.condition}</p>
+                                                    </div>
+                                                    <button onClick={(e) => { e.stopPropagation(); setSelectedCar(car); }} className="mt-4 w-full bg-blue-600 text-white py-2 rounded hover:bg-blue-700">View Details</button>
+                                                </div>
+                                            </div>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <div className="text-center py-12"><p className="text-gray-600 text-lg">No cars found. Try a different search!</p></div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* Car Details Modal */}
+                        {selectedCar && (
+                            <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 overflow-y-auto">
+                                <div className="bg-white rounded-xl shadow-2xl max-w-3xl w-full my-8">
+                                    <div className="sticky top-0 bg-white border-b p-4 flex items-center justify-between">
+                                        <h2 className="text-2xl font-bold">{selectedCar.title}</h2>
+                                        <button onClick={() => { setSelectedCar(null); setSellerInfo(null); }} className="text-2xl text-gray-600 hover:text-gray-900">✕</button>
+                                    </div>
+
+                                    <div className="p-6 space-y-6">
+                                        {/* Main Image */}
+                                        <div>
+                                            {selectedCar.images ? (() => {
+                                                try {
+                                                    const parsed = typeof selectedCar.images === 'string' ? JSON.parse(selectedCar.images) : selectedCar.images;
+                                                    return parsed && parsed.length > 0 ? (
+                                                        <img src={parsed[0]} alt={selectedCar.title} className="w-full h-96 object-cover rounded-lg bg-gray-200" onError={(e) => e.target.src = 'https://via.placeholder.com/800x400?text=No+Image'} />
+                                                    ) : (
+                                                        <img src="https://via.placeholder.com/800x400?text=No+Image" alt={selectedCar.title} className="w-full h-96 object-cover rounded-lg bg-gray-200" />
+                                                    );
+                                                } catch (e) {
+                                                    return <img src="https://via.placeholder.com/800x400?text=No+Image" alt={selectedCar.title} className="w-full h-96 object-cover rounded-lg bg-gray-200" />;
+                                                }
+                                            })() : (
+                                                <img src="https://via.placeholder.com/800x400?text=No+Image" alt={selectedCar.title} className="w-full h-96 object-cover rounded-lg bg-gray-200" />
+                                            )}
+                                        </div>
+
+                                        {/* Price & Key Info */}
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div>
+                                                <p className="text-sm text-gray-600 mb-2">Price</p>
+                                                <p className="text-4xl font-bold text-blue-600">${selectedCar.price?.toLocaleString()}</p>
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-4">
+                                                <div className="bg-gray-100 p-4 rounded-lg">
+                                                    <p className="text-sm text-gray-600">Year</p>
+                                                    <p className="text-2xl font-bold">{selectedCar.year}</p>
+                                                </div>
+                                                <div className="bg-gray-100 p-4 rounded-lg">
+                                                    <p className="text-sm text-gray-600">Mileage</p>
+                                                    <p className="text-2xl font-bold">{selectedCar.mileage?.toLocaleString()} km</p>
+                                                </div>
+                                                <div className="bg-gray-100 p-4 rounded-lg">
+                                                    <p className="text-sm text-gray-600">Condition</p>
+                                                    <p className="text-2xl font-bold">{selectedCar.condition}</p>
+                                                </div>
+                                                <div className="bg-gray-100 p-4 rounded-lg">
+                                                    <p className="text-sm text-gray-600">Location</p>
+                                                    <p className="text-xl font-bold">📍 {selectedCar.location}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Description */}
+                                        {selectedCar.description && (
+                                            <div>
+                                                <h3 className="text-lg font-bold mb-2">Description</h3>
+                                                <p className="text-gray-700 leading-relaxed">{selectedCar.description}</p>
+                                            </div>
+                                        )}
+
+                                        {/* Seller Info Card */}
+                                        <div className="bg-gradient-to-r from-blue-50 to-indigo-50 p-6 rounded-lg border-2 border-blue-200">
+                                            <h3 className="text-lg font-bold mb-4 text-blue-900">👤 Seller Information</h3>
+                                            {sellerInfo ? (
+                                                <div className="space-y-3">
+                                                    <div className="bg-white p-3 rounded">
+                                                        <p className="text-sm text-gray-600">Seller Name</p>
+                                                        <p className="text-xl font-bold text-gray-900">{sellerInfo.name}</p>
+                                                    </div>
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                        <div className="bg-white p-3 rounded">
+                                                            <p className="text-sm text-gray-600">📧 Email</p>
+                                                            <p className="font-semibold text-gray-800">{sellerInfo.email}</p>
+                                                        </div>
+                                                        <div className="bg-white p-3 rounded">
+                                                            <p className="text-sm text-gray-600">📱 Phone</p>
+                                                            <p className="font-semibold text-gray-800">{sellerInfo.phone}</p>
+                                                        </div>
+                                                    </div>
+                                                    <div className="bg-white p-3 rounded">
+                                                        <p className="text-sm text-gray-600">Account Type</p>
+                                                        <p className="font-semibold text-green-600">✓ {sellerInfo.userType === 'seller' ? 'Verified Seller' : 'Buyer'}</p>
+                                                    </div>
+                                                    <div className="bg-white p-3 rounded">
+                                                        <p className="text-sm text-gray-600">Listed Since</p>
+                                                        <p className="font-semibold text-gray-800">{new Date(selectedCar.createdAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <p className="text-gray-600">Loading seller information...</p>
+                                            )}
+                                        </div>
+
+                                        {/* Action Buttons */}
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            <button onClick={() => { setSelectedCar(null); setSellerInfo(null); }} className="px-6 py-3 bg-gray-300 text-gray-800 font-semibold rounded-lg hover:bg-gray-400 transition">
+                                                Close
+                                            </button>
+                                            <button className="px-6 py-3 bg-green-600 text-white font-semibold rounded-lg hover:bg-green-700 transition">
+                                                📞 Contact Seller
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Sell Car Page */}
+                        {activeView === 'sell' && currentUser?.userType === 'seller' && (
+                            <div className="max-w-3xl mx-auto bg-white rounded-xl shadow-lg p-8">
+                                <h2 className="text-3xl font-bold mb-6">List Your Car for Sale</h2>
+                                <form onSubmit={handleCreateCar} className="space-y-6">
+                                    <div className="grid grid-cols-2 gap-4">
+                                        <input 
+                                            type="text" 
+                                            placeholder="Car Title (e.g., 2020 Honda Civic)" 
+                                            value={carForm.title} 
+                                            onChange={(e) => setCarForm({...carForm, title: e.target.value})} 
+                                            className="col-span-2 px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="number" 
+                                            placeholder="Price ($)" 
+                                            value={carForm.price} 
+                                            onChange={(e) => setCarForm({...carForm, price: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="number" 
+                                            placeholder="Year" 
+                                            value={carForm.year} 
+                                            onChange={(e) => setCarForm({...carForm, year: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="number" 
+                                            placeholder="Mileage (miles)" 
+                                            value={carForm.mileage} 
+                                            onChange={(e) => setCarForm({...carForm, mileage: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <input 
+                                            type="text" 
+                                            placeholder="Location" 
+                                            value={carForm.location} 
+                                            onChange={(e) => setCarForm({...carForm, location: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                            required 
+                                        />
+                                        <select 
+                                            value={carForm.condition} 
+                                            onChange={(e) => setCarForm({...carForm, condition: e.target.value})} 
+                                            className="px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                        >
+                                            <option>Excellent</option>
+                                            <option>Good</option>
+                                            <option>Fair</option>
+                                            <option>Poor</option>
+                                        </select>
+                                    </div>
+                                    <textarea 
+                                        placeholder="Description (optional)" 
+                                        value={carForm.description} 
+                                        onChange={(e) => setCarForm({...carForm, description: e.target.value})} 
+                                        className="w-full px-4 py-3 border border-gray-300 rounded focus:outline-none focus:border-blue-600"
+                                        rows="4"
+                                    />
+                                    <button type="submit" disabled={loading} className="w-full py-3 bg-green-600 text-white font-semibold rounded hover:bg-green-700 disabled:opacity-50">
+                                        {loading ? 'Creating Listing...' : '📸 Create Listing'}
+                                    </button>
+                                </form>
+                            </div>
+                        )}
+                    </main>
+                </div>
+            );
+        };
+
+        // Render
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<AutoMart />);
+    </script>
+</body>
+</html>

@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoMart API Tester</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+    <div class="max-w-4xl mx-auto p-6">
+        <div class="bg-white rounded-lg shadow-lg p-6">
+            <h1 class="text-3xl font-bold mb-6 text-blue-600">🚗 AutoMart API Tester</h1>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Registration Form -->
+                <div class="bg-blue-50 p-4 rounded-lg">
+                    <h2 class="text-xl font-bold mb-4 text-blue-700">Sign Up</h2>
+                    <div id="registerForm" class="space-y-3">
+                        <input type="text" id="regName" placeholder="Full Name" class="w-full px-3 py-2 border rounded">
+                        <input type="email" id="regEmail" placeholder="Email" class="w-full px-3 py-2 border rounded">
+                        <input type="tel" id="regPhone" placeholder="Phone" class="w-full px-3 py-2 border rounded">
+                        <input type="password" id="regPassword" placeholder="Password" class="w-full px-3 py-2 border rounded">
+                        <input type="password" id="regConfirm" placeholder="Confirm Password" class="w-full px-3 py-2 border rounded">
+                        <select id="regUserType" class="w-full px-3 py-2 border rounded">
+                            <option value="buyer">Buy Cars</option>
+                            <option value="seller">Sell Cars</option>
+                        </select>
+                        <button onclick="register()" class="w-full bg-blue-600 text-white py-2 rounded font-semibold hover:bg-blue-700">
+                            Create Account
+                        </button>
+                    </div>
+                    <div id="registerResult" class="mt-4 text-sm"></div>
+                </div>
+
+                <!-- Login Form -->
+                <div class="bg-green-50 p-4 rounded-lg">
+                    <h2 class="text-xl font-bold mb-4 text-green-700">Login</h2>
+                    <div id="loginForm" class="space-y-3">
+                        <input type="email" id="loginEmail" placeholder="Email" class="w-full px-3 py-2 border rounded" value="test@example.com">
+                        <input type="password" id="loginPassword" placeholder="Password" class="w-full px-3 py-2 border rounded" value="test123">
+                        <button onclick="login()" class="w-full bg-green-600 text-white py-2 rounded font-semibold hover:bg-green-700">
+                            Login
+                        </button>
+                    </div>
+                    <div id="loginResult" class="mt-4 text-sm"></div>
+                </div>
+
+                <!-- Get Users -->
+                <div class="bg-purple-50 p-4 rounded-lg">
+                    <h2 class="text-xl font-bold mb-4 text-purple-700">Get Current User</h2>
+                    <div class="space-y-3">
+                        <input type="text" id="userToken" placeholder="Paste token here" class="w-full px-3 py-2 border rounded text-xs">
+                        <button onclick="getCurrentUser()" class="w-full bg-purple-600 text-white py-2 rounded font-semibold hover:bg-purple-700">
+                            Get Me
+                        </button>
+                    </div>
+                    <div id="userResult" class="mt-4 text-sm"></div>
+                </div>
+
+                <!-- Get Cars -->
+                <div class="bg-orange-50 p-4 rounded-lg">
+                    <h2 class="text-xl font-bold mb-4 text-orange-700">Get All Cars</h2>
+                    <div class="space-y-3">
+                        <input type="text" id="searchQuery" placeholder="Search..." class="w-full px-3 py-2 border rounded">
+                        <button onclick="getCars()" class="w-full bg-orange-600 text-white py-2 rounded font-semibold hover:bg-orange-700">
+                            Get Cars
+                        </button>
+                    </div>
+                    <div id="carsResult" class="mt-4 text-sm max-h-64 overflow-y-auto"></div>
+                </div>
+
+                <!-- Create Car -->
+                <div class="bg-indigo-50 p-4 rounded-lg md:col-span-2">
+                    <h2 class="text-xl font-bold mb-4 text-indigo-700">Create Car Listing</h2>
+                    <div class="grid grid-cols-2 gap-3">
+                        <input type="text" id="carTitle" placeholder="Car Title" class="px-3 py-2 border rounded">
+                        <input type="number" id="carPrice" placeholder="Price" class="px-3 py-2 border rounded">
+                        <input type="number" id="carYear" placeholder="Year" class="px-3 py-2 border rounded">
+                        <input type="number" id="carMileage" placeholder="Mileage" class="px-3 py-2 border rounded">
+                        <input type="text" id="carLocation" placeholder="Location" class="px-3 py-2 border rounded">
+                        <select id="carCondition" class="px-3 py-2 border rounded">
+                            <option value="Excellent">Excellent</option>
+                            <option value="Good">Good</option>
+                            <option value="Fair">Fair</option>
+                        </select>
+                        <textarea id="carDescription" placeholder="Description" class="col-span-2 px-3 py-2 border rounded"></textarea>
+                        <input type="text" id="carToken" placeholder="Paste token here" class="col-span-2 px-3 py-2 border rounded text-xs">
+                        <button onclick="createCar()" class="col-span-2 w-full bg-indigo-600 text-white py-2 rounded font-semibold hover:bg-indigo-700">
+                            Create Car
+                        </button>
+                    </div>
+                    <div id="carResult" class="mt-4 text-sm"></div>
+                </div>
+            </div>
+
+            <!-- Status -->
+            <div class="mt-6 p-4 bg-gray-100 rounded-lg">
+                <h3 class="font-bold mb-2">API Status</h3>
+                <p id="status" class="text-sm">Checking connection...</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API = 'http://localhost:5000/api';
+
+        // Check API status
+        async function checkStatus() {
+            try {
+                const res = await fetch(`${API}/health`);
+                const data = await res.json();
+                document.getElementById('status').innerHTML = `✅ Backend: ${data.status} | DB: ${data.database}`;
+            } catch (e) {
+                document.getElementById('status').innerHTML = `❌ Cannot connect to backend on port 5000`;
+            }
+        }
+
+        async function register() {
+            const name = document.getElementById('regName').value;
+            const email = document.getElementById('regEmail').value;
+            const password = document.getElementById('regPassword').value;
+            const confirmPassword = document.getElementById('regConfirm').value;
+            const phone = document.getElementById('regPhone').value;
+            const userType = document.getElementById('regUserType').value;
+
+            try {
+                const res = await fetch(`${API}/auth/register`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name, email, password, confirmPassword, phone, userType })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('registerResult').innerHTML = `✅ Registered! Token: <code class="text-xs">${data.token}</code>`;
+                } else {
+                    document.getElementById('registerResult').innerHTML = `❌ ${data.message}`;
+                }
+            } catch (e) {
+                document.getElementById('registerResult').innerHTML = `❌ Error: ${e.message}`;
+            }
+        }
+
+        async function login() {
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+
+            try {
+                const res = await fetch(`${API}/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('loginResult').innerHTML = `✅ Logged in! Token: <code class="text-xs">${data.token}</code>`;
+                    document.getElementById('userToken').value = data.token;
+                    document.getElementById('carToken').value = data.token;
+                } else {
+                    document.getElementById('loginResult').innerHTML = `❌ ${data.message}`;
+                }
+            } catch (e) {
+                document.getElementById('loginResult').innerHTML = `❌ Error: ${e.message}`;
+            }
+        }
+
+        async function getCurrentUser() {
+            const token = document.getElementById('userToken').value;
+            try {
+                const res = await fetch(`${API}/auth/me`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('userResult').innerHTML = `✅ ${JSON.stringify(data.user, null, 2)}`;
+                } else {
+                    document.getElementById('userResult').innerHTML = `❌ ${data.message}`;
+                }
+            } catch (e) {
+                document.getElementById('userResult').innerHTML = `❌ Error: ${e.message}`;
+            }
+        }
+
+        async function getCars() {
+            const search = document.getElementById('searchQuery').value;
+            try {
+                const url = `${API}/cars${search ? `?search=${search}` : ''}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('carsResult').innerHTML = `✅ Found ${data.count} cars:<br><pre class="text-xs">${JSON.stringify(data.cars, null, 2)}</pre>`;
+                } else {
+                    document.getElementById('carsResult').innerHTML = `❌ ${data.message}`;
+                }
+            } catch (e) {
+                document.getElementById('carsResult').innerHTML = `❌ Error: ${e.message}`;
+            }
+        }
+
+        async function createCar() {
+            const token = document.getElementById('carToken').value;
+            const title = document.getElementById('carTitle').value;
+            const price = document.getElementById('carPrice').value;
+            const year = document.getElementById('carYear').value;
+            const mileage = document.getElementById('carMileage').value;
+            const location = document.getElementById('carLocation').value;
+            const condition = document.getElementById('carCondition').value;
+            const description = document.getElementById('carDescription').value;
+
+            try {
+                const res = await fetch(`${API}/cars`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${token}`
+                    },
+                    body: JSON.stringify({ title, price, year, mileage, location, condition, description })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    document.getElementById('carResult').innerHTML = `✅ Car created!<br><pre class="text-xs">${JSON.stringify(data.car, null, 2)}</pre>`;
+                } else {
+                    document.getElementById('carResult').innerHTML = `❌ ${data.message}`;
+                }
+            } catch (e) {
+                document.getElementById('carResult').innerHTML = `❌ Error: ${e.message}`;
+            }
+        }
+
+        checkStatus();
+    </script>
+</body>
+</html>
